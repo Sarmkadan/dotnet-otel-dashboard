@@ -329,12 +329,27 @@ internal static class OtlpMetricsDecoder
         }
 
         // Bucket i holds values up to explicit_bounds[i]. Buckets past the last bound, normally only the final one,
-        // hold values above it and are keyed by positive infinity.
+        // hold values above it and are keyed by positive infinity. Buckets that map to the same key (extra buckets past
+        // the bounds, or duplicate explicit_bounds values) are summed so no count is lost. A single count above
+        // long.MaxValue, or a sum that would overflow long, is rejected with InvalidDataException rather than clamped,
+        // so a malformed payload never reports a silently wrong count.
         var buckets = new Dictionary<double, long>();
         for (int i = 0; i < bucketCounts.Count; i++)
         {
             double bound = i < explicitBounds.Count ? explicitBounds[i] : double.PositiveInfinity;
-            buckets[bound] = (long)bucketCounts[i];
+            ulong count = bucketCounts[i];
+            if (count > long.MaxValue)
+            {
+                throw new InvalidDataException("Histogram bucket count exceeds the supported range.");
+            }
+
+            long existing = buckets.GetValueOrDefault(bound);
+            if (existing > long.MaxValue - (long)count)
+            {
+                throw new InvalidDataException("Histogram bucket total exceeds the supported range.");
+            }
+
+            buckets[bound] = existing + (long)count;
         }
 
         return new MetricPoint(
