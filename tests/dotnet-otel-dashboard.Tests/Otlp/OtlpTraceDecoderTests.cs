@@ -89,6 +89,40 @@ public class OtlpTraceDecoderTests
         Assert.Equal(SpanStatusCode.Error, decoded.StatusCode);
     }
 
+    [Fact]
+    public void Decode_MissingTraceId_Throws()
+    {
+        var span = new ProtobufWriter();
+        span.WriteBytes(2, SpanIdBytes);
+        span.WriteString(5, "POST /checkout");
+        byte[] payload = Request(ResourceSpans("checkout", span));
+
+        Assert.Throws<InvalidDataException>(() => OtlpTraceDecoder.Decode(payload));
+    }
+
+    [Fact]
+    public void Decode_MissingSpanId_Throws()
+    {
+        var span = new ProtobufWriter();
+        span.WriteBytes(1, TraceIdBytes);
+        span.WriteString(5, "POST /checkout");
+        byte[] payload = Request(ResourceSpans("checkout", span));
+
+        Assert.Throws<InvalidDataException>(() => OtlpTraceDecoder.Decode(payload));
+    }
+
+    [Fact]
+    public void Decode_EmptySpanId_Throws()
+    {
+        var span = new ProtobufWriter();
+        span.WriteBytes(1, TraceIdBytes);
+        span.WriteBytes(2, []);
+        span.WriteString(5, "POST /checkout");
+        byte[] payload = Request(ResourceSpans("checkout", span));
+
+        Assert.Throws<InvalidDataException>(() => OtlpTraceDecoder.Decode(payload));
+    }
+
     // Builds a Span message with every field the decoder reads. Status.code is field 3 per the OTLP proto.
     private static ProtobufWriter BuildSpan(byte[]? parentSpanId = null)
     {

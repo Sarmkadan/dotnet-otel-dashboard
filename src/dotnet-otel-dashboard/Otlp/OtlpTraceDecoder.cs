@@ -98,8 +98,8 @@ internal static class OtlpTraceDecoder
     private static SpanRecord DecodeSpan(ReadOnlySpan<byte> bytes, string serviceName, int depth)
     {
         ProtobufReader.ValidateDepth(depth);
-        string traceId = string.Empty;
-        string spanId = string.Empty;
+        string? traceId = null;
+        string? spanId = null;
         string? parentSpanId = null;
         string name = string.Empty;
         SpanKind kind = SpanKind.Unspecified;
@@ -164,6 +164,16 @@ internal static class OtlpTraceDecoder
             }
         }
 
+        if (traceId is null)
+        {
+            throw new InvalidDataException("trace_id is required.");
+        }
+
+        if (spanId is null)
+        {
+            throw new InvalidDataException("span_id is required.");
+        }
+
         DateTimeOffset startTime = ToDateTimeOffset(startUnixNanos);
         TimeSpan duration = ToDateTimeOffset(endUnixNanos) - startTime;
         if (duration < TimeSpan.Zero)
@@ -216,10 +226,10 @@ internal static class OtlpTraceDecoder
         return ToHex(id);
     }
 
-    // span_id is empty when absent; when present it must be exactly 8 bytes.
+    // span_id is required and must be exactly 8 bytes.
     private static string ToSpanId(ReadOnlySpan<byte> id, string fieldName)
     {
-        if (!id.IsEmpty && id.Length != SpanIdLength)
+        if (id.Length != SpanIdLength)
         {
             throw new InvalidDataException($"{fieldName} must be {SpanIdLength} bytes but was {id.Length}.");
         }

@@ -132,6 +132,24 @@ public class OtlpTelemetryReceiverTests
         Assert.Empty(store.LogBatches);
     }
 
+    [Fact]
+    public async Task ReceiveTracesAsync_SpanWithoutSpanId_ThrowsMalformedAndNeverWrites()
+    {
+        var store = new RecordingTelemetryStore();
+        var receiver = new OtlpTelemetryReceiver(store);
+        var span = new ProtobufWriter();
+        span.WriteBytes(1, TraceIdBytes);
+        span.WriteString(5, "POST /checkout");
+        span.WriteFixed64(7, StartUnixNanos);
+        span.WriteFixed64(8, EndUnixNanos);
+        byte[] payload = TracesRequest("checkout", span);
+
+        var ex = await Assert.ThrowsAsync<InvalidDataException>(() => receiver.ReceiveTracesAsync(payload).AsTask());
+
+        Assert.Equal("Malformed OTLP traces payload.", ex.Message);
+        Assert.Empty(store.SpanBatches);
+    }
+
     // Span { trace_id(1), span_id(2), name(5), start_time_unix_nano(7), end_time_unix_nano(8) }
     private static ProtobufWriter Span(byte[] spanId, string name)
     {
