@@ -1,7 +1,11 @@
+using Microsoft.Extensions.Time.Testing;
+
 namespace DotnetOtelDashboard.Tests;
 
 public class OtelDashboardBuilderTests
 {
+    private static readonly DateTimeOffset Start = new(2026, 10, 24, 12, 0, 0, TimeSpan.Zero);
+
     [Fact]
     public void Build_WithoutConfiguration_UsesDefaults()
     {
@@ -144,5 +148,59 @@ public class OtelDashboardBuilderTests
         Assert.IsType<InMemoryTelemetryStore>(first.Store);
         Assert.IsType<InMemoryTelemetryStore>(second.Store);
         Assert.NotSame(first.Store, second.Store);
+    }
+
+    [Fact]
+    public void Configure_AfterBuild_DoesNotChangeBuiltDashboardOptions()
+    {
+        var builder = new OtelDashboardBuilder().Configure(o => o.MaxSpans = 10);
+        var dashboard = builder.Build();
+
+        builder.Configure(o => o.MaxSpans = 20);
+
+        Assert.Equal(10, dashboard.Options.MaxSpans);
+    }
+
+    [Fact]
+    public async Task Configure_AfterBuild_DoesNotChangeLiveStoreRetention()
+    {
+        var time = new FakeTimeProvider(Start);
+        var builder = new OtelDashboardBuilder()
+            .Configure(o => o.Retention = TimeSpan.FromMinutes(10))
+            .UseStore(options => new InMemoryTelemetryStore(options, time));
+        var dashboard = builder.Build();
+
+        builder.Configure(o => o.Retention = TimeSpan.FromHours(1));
+        await dashboard.Store.WriteSpansAsync([Span("trace-a", "span-1", null, "api", "GET /", Start)]);
+        time.Advance(TimeSpan.FromMinutes(11));
+        var result = await dashboard.Store.QuerySpansAsync(new SpanQuery());
+
+        Assert.Empty(result);
+    }
+
+    [Fact]
+    public void Build_CalledTwice_ReturnsDistinctOptionsInstances()
+    {
+        var builder = new OtelDashboardBuilder();
+
+        var first = builder.Build();
+        var second = builder.Build();
+
+        Assert.NotSame(first.Options, second.Options);
+    }
+
+    private static SpanRecord Span(string traceId, string spanId, string? parent, string service, string name, DateTimeOffset start)
+    {
+        return new SpanRecord(
+            traceId,
+            spanId,
+            parent,
+            service,
+            name,
+            SpanKind.Internal,
+            start,
+            TimeSpan.FromMilliseconds(1),
+            SpanStatusCode.Unset,
+            new Dictionary<string, string>());
     }
 }

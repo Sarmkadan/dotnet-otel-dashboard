@@ -60,11 +60,12 @@ public sealed class OtelDashboardBuilder
     /// <exception cref="InvalidOperationException">A factory returned <see langword="null"/>.</exception>
     public OtelDashboard Build()
     {
-        _options.Validate();
+        var options = Snapshot(_options);
+        options.Validate();
 
         ITelemetryStore? store = _storeFactory is null
-            ? new InMemoryTelemetryStore(_options)
-            : _storeFactory(_options);
+            ? new InMemoryTelemetryStore(options)
+            : _storeFactory(options);
 
         if (store is null)
         {
@@ -73,14 +74,32 @@ public sealed class OtelDashboardBuilder
 
         ITelemetryReceiver? receiver = _receiverFactory is null
             ? new OtlpTelemetryReceiver(store)
-            : _receiverFactory(_options, store);
+            : _receiverFactory(options, store);
 
         if (receiver is null)
         {
             throw new InvalidOperationException("The receiver factory returned null.");
         }
 
-        return new OtelDashboard(_options, store, receiver);
+        return new OtelDashboard(options, store, receiver);
+    }
+
+    /// <summary>
+    /// Copies every option so that the built dashboard does not share a mutable instance with the builder
+    /// or with other dashboards built from it.
+    /// </summary>
+    private static OtelDashboardOptions Snapshot(OtelDashboardOptions source)
+    {
+        return new OtelDashboardOptions
+        {
+            Retention = source.Retention,
+            MaxSpans = source.MaxSpans,
+            MaxMetricPoints = source.MaxMetricPoints,
+            MaxLogRecords = source.MaxLogRecords,
+            ReceiverBasePath = source.ReceiverBasePath,
+            EnableGrpcReceiver = source.EnableGrpcReceiver,
+            AuthorizationPolicy = source.AuthorizationPolicy,
+        };
     }
 }
 
