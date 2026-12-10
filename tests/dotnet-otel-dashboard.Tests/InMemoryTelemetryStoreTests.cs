@@ -133,6 +133,77 @@ public class InMemoryTelemetryStoreTests
         Assert.Empty(result);
     }
 
+    [Fact]
+    public async Task QuerySpansAsync_StaleSpanBehindFreshHead_IsNotReturned()
+    {
+        var time = new FakeTimeProvider(Start);
+        var store = CreateStore(time, new OtelDashboardOptions { Retention = TimeSpan.FromMinutes(10) });
+        // The fresh span arrives first and sits at the head; the older span arrives behind it.
+        await store.WriteSpansAsync([Span("trace-a", "fresh", null, "api", "GET /", Start.AddMinutes(5), TimeSpan.FromMilliseconds(1))]);
+        await store.WriteSpansAsync([Span("trace-a", "stale", null, "api", "GET /", Start, TimeSpan.FromMilliseconds(1))]);
+
+        time.Advance(TimeSpan.FromMinutes(11));
+        var result = await store.QuerySpansAsync(new SpanQuery());
+
+        Assert.Equal(["fresh"], result.Select(span => span.SpanId).ToArray());
+    }
+
+    [Fact]
+    public async Task GetTraceAsync_StaleSpanBehindFreshHead_IsNotReturned()
+    {
+        var time = new FakeTimeProvider(Start);
+        var store = CreateStore(time, new OtelDashboardOptions { Retention = TimeSpan.FromMinutes(10) });
+        await store.WriteSpansAsync([Span("trace-a", "fresh", null, "api", "GET /", Start.AddMinutes(5), TimeSpan.FromMilliseconds(1))]);
+        await store.WriteSpansAsync([Span("trace-a", "stale", null, "api", "GET /", Start, TimeSpan.FromMilliseconds(1))]);
+
+        time.Advance(TimeSpan.FromMinutes(11));
+        var trace = await store.GetTraceAsync("trace-a");
+
+        Assert.Equal(["fresh"], trace.Select(span => span.SpanId).ToArray());
+    }
+
+    [Fact]
+    public async Task QueryMetricsAsync_StalePointBehindFreshHead_IsNotReturned()
+    {
+        var time = new FakeTimeProvider(Start);
+        var store = CreateStore(time, new OtelDashboardOptions { Retention = TimeSpan.FromMinutes(10) });
+        await store.WriteMetricsAsync([Metric("api", "queue.depth", Start.AddMinutes(5), 2)]);
+        await store.WriteMetricsAsync([Metric("api", "queue.depth", Start, 1)]);
+
+        time.Advance(TimeSpan.FromMinutes(11));
+        var result = await store.QueryMetricsAsync(new MetricQuery("queue.depth", null, Start, Start.AddHours(1)));
+
+        Assert.Equal([2d], result.Select(point => point.Value).ToArray());
+    }
+
+    [Fact]
+    public async Task QueryLogsAsync_StaleRecordBehindFreshHead_IsNotReturned()
+    {
+        var time = new FakeTimeProvider(Start);
+        var store = CreateStore(time, new OtelDashboardOptions { Retention = TimeSpan.FromMinutes(10) });
+        await store.WriteLogsAsync([Log("api", Start.AddMinutes(5), 9, "fresh")]);
+        await store.WriteLogsAsync([Log("api", Start, 9, "stale")]);
+
+        time.Advance(TimeSpan.FromMinutes(11));
+        var result = await store.QueryLogsAsync(new LogQuery());
+
+        Assert.Equal(["fresh"], result.Select(record => record.Body).ToArray());
+    }
+
+    [Fact]
+    public async Task GetServiceNamesAsync_ServiceOnlyInStaleRecord_IsNotReturned()
+    {
+        var time = new FakeTimeProvider(Start);
+        var store = CreateStore(time, new OtelDashboardOptions { Retention = TimeSpan.FromMinutes(10) });
+        await store.WriteLogsAsync([Log("api", Start.AddMinutes(5), 9, "fresh")]);
+        await store.WriteLogsAsync([Log("legacy", Start, 9, "old")]);
+
+        time.Advance(TimeSpan.FromMinutes(11));
+        var names = await store.GetServiceNamesAsync();
+
+        Assert.Equal(["api"], names.ToArray());
+    }
+
     // Seeds five spans across three traces, starting one second apart:
     //   a1 checkout  POST /pay      0s  120ms Ok
     //   a2 payments  charge card    1s  900ms Error (child of a1)
@@ -179,6 +250,32 @@ public class InMemoryTelemetryStoreTests
             start,
             duration,
             status,
+            new Dictionary<string, string>());
+    }
+
+    private static MetricPoint Metric(string service, string name, DateTimeOffset timestamp, double value)
+    {
+        return new MetricPoint(
+            service,
+            name,
+            "1",
+            MetricType.Gauge,
+            timestamp,
+            value,
+            new Dictionary<string, string>(),
+            null);
+    }
+
+    private static LogRecord Log(string service, DateTimeOffset timestamp, int severity, string body)
+    {
+        return new LogRecord(
+            service,
+            timestamp,
+            severity,
+            severity.ToString(),
+            body,
+            null,
+            null,
             new Dictionary<string, string>());
     }
 }
