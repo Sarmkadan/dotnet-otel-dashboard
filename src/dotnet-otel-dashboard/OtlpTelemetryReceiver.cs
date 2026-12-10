@@ -43,6 +43,8 @@ public sealed class OtlpTelemetryReceiver : ITelemetryReceiver
 
     private async ValueTask<int> ReceiveTracesCoreAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         List<SpanRecord> spans;
         try
         {
@@ -52,6 +54,9 @@ public sealed class OtlpTelemetryReceiver : ITelemetryReceiver
         {
             throw new InvalidDataException("Malformed OTLP traces payload.", ex);
         }
+
+        // Re-check after decoding so a request cancelled mid-decode never reaches the store.
+        cancellationToken.ThrowIfCancellationRequested();
 
         if (spans.Count == 0)
         {
@@ -79,6 +84,8 @@ public sealed class OtlpTelemetryReceiver : ITelemetryReceiver
 
     private async ValueTask<int> ReceiveMetricsCoreAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         List<MetricPoint> points;
         try
         {
@@ -88,6 +95,9 @@ public sealed class OtlpTelemetryReceiver : ITelemetryReceiver
         {
             throw new InvalidDataException("Malformed OTLP metrics payload.", ex);
         }
+
+        // Re-check after decoding so a request cancelled mid-decode never reaches the store.
+        cancellationToken.ThrowIfCancellationRequested();
 
         if (points.Count == 0)
         {
@@ -115,6 +125,8 @@ public sealed class OtlpTelemetryReceiver : ITelemetryReceiver
 
     private async ValueTask<int> ReceiveLogsCoreAsync(ReadOnlyMemory<byte> payload, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+
         List<LogRecord> records;
         try
         {
@@ -124,6 +136,9 @@ public sealed class OtlpTelemetryReceiver : ITelemetryReceiver
         {
             throw new InvalidDataException("Malformed OTLP logs payload.", ex);
         }
+
+        // Re-check after decoding so a request cancelled mid-decode never reaches the store.
+        cancellationToken.ThrowIfCancellationRequested();
 
         if (records.Count == 0)
         {
@@ -139,7 +154,10 @@ public sealed class OtlpTelemetryReceiver : ITelemetryReceiver
         // Checked synchronously so an oversized payload fails at the call site, before any await.
         if (payload.Length > MaxPayloadBytes)
         {
-            throw new ArgumentOutOfRangeException(nameof(payload));
+            throw new ArgumentOutOfRangeException(
+                nameof(payload),
+                payload.Length,
+                $"Payload is {payload.Length} bytes, which exceeds the limit of {MaxPayloadBytes} bytes.");
         }
     }
 }

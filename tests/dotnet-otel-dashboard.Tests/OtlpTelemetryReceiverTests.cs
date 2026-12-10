@@ -150,6 +150,48 @@ public class OtlpTelemetryReceiverTests
         Assert.Empty(store.SpanBatches);
     }
 
+    [Fact]
+    public async Task ReceiveAsync_PreCancelledToken_ThrowsOperationCanceledAndNeverWrites()
+    {
+        var store = new RecordingTelemetryStore();
+        var receiver = new OtlpTelemetryReceiver(store);
+        var cancelled = new CancellationToken(canceled: true);
+
+        byte[] traces = TracesRequest("checkout", Span(FirstSpanIdBytes, "POST /checkout"));
+        byte[] metrics = GaugeMetricsRequest("worker", metricName: "queue.depth", value: 42.5);
+        byte[] logs = LogsRequest("payments", severityNumber: 17, severityText: "Error", body: "payment declined");
+
+        await Assert.ThrowsAsync<OperationCanceledException>(() => receiver.ReceiveTracesAsync(traces, cancelled).AsTask());
+        await Assert.ThrowsAsync<OperationCanceledException>(() => receiver.ReceiveMetricsAsync(metrics, cancelled).AsTask());
+        await Assert.ThrowsAsync<OperationCanceledException>(() => receiver.ReceiveLogsAsync(logs, cancelled).AsTask());
+
+        Assert.Empty(store.SpanBatches);
+        Assert.Empty(store.MetricBatches);
+        Assert.Empty(store.LogBatches);
+    }
+
+    [Fact]
+    public void ReceiveAsync_OversizedPayloadWithCancelledToken_ThrowsSynchronouslyWithLengthAndLimit()
+    {
+        var store = new RecordingTelemetryStore();
+        var receiver = new OtlpTelemetryReceiver(store);
+        var cancelled = new CancellationToken(canceled: true);
+        var oversized = new byte[OtlpTelemetryReceiver.MaxPayloadBytes + 1];
+
+        // Thrown from the call itself, not from the returned ValueTask, so no await is needed to observe it.
+        var ex = Assert.Throws<ArgumentOutOfRangeException>(() => receiver.ReceiveTracesAsync(oversized, cancelled));
+        Assert.Equal("payload", ex.ParamName);
+        Assert.Contains($"{oversized.Length}", ex.Message);
+        Assert.Contains($"{OtlpTelemetryReceiver.MaxPayloadBytes}", ex.Message);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => receiver.ReceiveMetricsAsync(oversized, cancelled));
+        Assert.Throws<ArgumentOutOfRangeException>(() => receiver.ReceiveLogsAsync(oversized, cancelled));
+
+        Assert.Empty(store.SpanBatches);
+        Assert.Empty(store.MetricBatches);
+        Assert.Empty(store.LogBatches);
+    }
+
     // Span { trace_id(1), span_id(2), name(5), start_time_unix_nano(7), end_time_unix_nano(8) }
     private static ProtobufWriter Span(byte[] spanId, string name)
     {
