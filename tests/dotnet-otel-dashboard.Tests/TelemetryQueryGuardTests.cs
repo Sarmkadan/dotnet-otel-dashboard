@@ -94,6 +94,26 @@ public class TelemetryQueryGuardTests
     }
 
     [Fact]
+    public void SpanQuery_AttributeValueWithoutKey_ThrowsArgumentException()
+    {
+        var ex = Assert.Throws<ArgumentException>(() => new SpanQuery(AttributeValue: "acme"));
+
+        Assert.Equal("AttributeValue", ex.ParamName);
+    }
+
+    [Fact]
+    public void SpanQuery_WithAttributeValue_RequiresKey()
+    {
+        var query = new SpanQuery();
+
+        var updated = query with { AttributeKey = "tenant", AttributeValue = "acme" };
+
+        Assert.Equal("acme", updated.AttributeValue);
+        Assert.Throws<ArgumentException>(() => { _ = query with { AttributeValue = "acme" }; });
+        Assert.Throws<ArgumentException>(() => { _ = updated with { AttributeKey = null }; });
+    }
+
+    [Fact]
     public void SpanQuery_EqualBounds_AreAllowed()
     {
         var query = new SpanQuery(From: Start, To: Start);

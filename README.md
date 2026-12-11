@@ -92,7 +92,7 @@ Span queries filter on `StartTime`; metric and log queries filter on `Timestamp`
 | `WriteSpansAsync(spans)` | Appends a batch of spans; the oldest are overwritten once `MaxSpans` is reached. |
 | `WriteMetricsAsync(points)` | Appends metric points, bounded by `MaxMetricPoints`. |
 | `WriteLogsAsync(records)` | Appends log records, bounded by `MaxLogRecords`. |
-| `QuerySpansAsync(query)` | Matching spans, newest first (ties broken by `SpanId`), at most `Limit` (default 100). `From` inclusive, `To` exclusive. |
+| `QuerySpansAsync(query)` | Matching spans, newest first (ties broken by `SpanId`), at most `Limit` (default 100). `From` inclusive, `To` exclusive. `AttributeKey` keeps spans that carry that attribute; adding `AttributeValue` requires an exact, case-sensitive match. `AttributeValue` without `AttributeKey` throws `ArgumentException`. |
 | `GetTraceAsync(traceId)` | All spans of one trace, oldest first; an empty list when the trace is unknown. |
 | `QueryMetricsAsync(query)` | Points for one `MetricName`, optionally one `ServiceName`, oldest first. No `Limit`. `From` inclusive, `To` exclusive. |
 | `QueryLogsAsync(query)` | Matching log records, newest first, at most `Limit` (default 100). `From` inclusive, `To` exclusive. `Search` is a case-insensitive substring match on `Body`. |

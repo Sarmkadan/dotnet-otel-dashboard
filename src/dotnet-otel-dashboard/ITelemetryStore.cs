@@ -63,6 +63,8 @@ public sealed record SpanQuery
     private DateTimeOffset? _from;
     private DateTimeOffset? _to;
     private int _limit;
+    private string? _attributeKey;
+    private string? _attributeValue;
 
     /// <summary>Creates a span filter.</summary>
     /// <param name="ServiceName">Restrict to this service, or <see langword="null"/> for all.</param>
@@ -72,8 +74,11 @@ public sealed record SpanQuery
     /// <param name="From">Inclusive lower bound on start time, or <see langword="null"/>.</param>
     /// <param name="To">Exclusive upper bound on start time, or <see langword="null"/>.</param>
     /// <param name="Limit">Maximum number of results. Default 100.</param>
+    /// <param name="AttributeKey">Only spans carrying this attribute key, or <see langword="null"/> for all.</param>
+    /// <param name="AttributeValue">Only spans whose <see cref="AttributeKey"/> attribute equals this value (ordinal, case-sensitive), or <see langword="null"/> for any value.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="Limit"/> is zero or negative.</exception>
     /// <exception cref="ArgumentException"><paramref name="From"/> is later than <paramref name="To"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="AttributeValue"/> is set while <paramref name="AttributeKey"/> is <see langword="null"/>.</exception>
     public SpanQuery(
         string? ServiceName = null,
         string? SpanName = null,
@@ -81,9 +86,12 @@ public sealed record SpanQuery
         bool ErrorsOnly = false,
         DateTimeOffset? From = null,
         DateTimeOffset? To = null,
-        int Limit = 100)
+        int Limit = 100,
+        string? AttributeKey = null,
+        string? AttributeValue = null)
     {
         QueryGuards.ThrowIfInverted(From, To, nameof(To));
+        QueryGuards.ThrowIfValueWithoutKey(AttributeKey, AttributeValue, nameof(AttributeValue));
         this.ServiceName = ServiceName;
         this.SpanName = SpanName;
         this.MinDuration = MinDuration;
@@ -91,6 +99,8 @@ public sealed record SpanQuery
         _from = From;
         _to = To;
         this.Limit = Limit;
+        _attributeKey = AttributeKey;
+        _attributeValue = AttributeValue;
     }
 
     /// <summary>Restrict to this service, or <see langword="null"/> for all.</summary>
@@ -138,6 +148,33 @@ public sealed record SpanQuery
         {
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value, nameof(Limit));
             _limit = value;
+        }
+    }
+
+    /// <summary>Only spans carrying this attribute key, or <see langword="null"/> for all. Matched ordinally.</summary>
+    /// <exception cref="ArgumentException">The value is <see langword="null"/> while <see cref="AttributeValue"/> is set.</exception>
+    public string? AttributeKey
+    {
+        get => _attributeKey;
+        init
+        {
+            QueryGuards.ThrowIfValueWithoutKey(value, _attributeValue, nameof(AttributeKey));
+            _attributeKey = value;
+        }
+    }
+
+    /// <summary>
+    /// Only spans whose <see cref="AttributeKey"/> attribute equals this value (ordinal, case-sensitive), or
+    /// <see langword="null"/> for any value. Requires <see cref="AttributeKey"/>.
+    /// </summary>
+    /// <exception cref="ArgumentException">The value is set while <see cref="AttributeKey"/> is <see langword="null"/>.</exception>
+    public string? AttributeValue
+    {
+        get => _attributeValue;
+        init
+        {
+            QueryGuards.ThrowIfValueWithoutKey(_attributeKey, value, nameof(AttributeValue));
+            _attributeValue = value;
         }
     }
 }
@@ -309,6 +346,18 @@ internal static class QueryGuards
         if (from is { } lower && to is { } upper && lower > upper)
         {
             throw new ArgumentException("From must not be later than To.", paramName);
+        }
+    }
+
+    /// <summary>Throws when an attribute value is given without an attribute key.</summary>
+    /// <param name="key">Attribute key, or <see langword="null"/>.</param>
+    /// <param name="value">Attribute value, or <see langword="null"/>.</param>
+    /// <param name="paramName">Parameter name reported on the exception.</param>
+    public static void ThrowIfValueWithoutKey(string? key, string? value, string paramName)
+    {
+        if (key is null && value is not null)
+        {
+            throw new ArgumentException("AttributeValue requires AttributeKey.", paramName);
         }
     }
 }

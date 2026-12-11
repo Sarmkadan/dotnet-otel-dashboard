@@ -76,6 +76,7 @@ public sealed class InMemoryTelemetryStore : ITelemetryStore
             .Where(span => query.SpanName is null || string.Equals(span.Name, query.SpanName, StringComparison.Ordinal))
             .Where(span => query.MinDuration is null || span.Duration >= query.MinDuration.Value)
             .Where(span => !query.ErrorsOnly || span.StatusCode == SpanStatusCode.Error)
+            .Where(span => query.AttributeKey is null || MatchesAttribute(span, query.AttributeKey, query.AttributeValue))
             .Where(span => query.From is null || span.StartTime >= query.From.Value)
             .Where(span => query.To is null || span.StartTime < query.To.Value)
             .OrderByDescending(span => span.StartTime)
@@ -188,6 +189,17 @@ public sealed class InMemoryTelemetryStore : ITelemetryStore
         _metrics.Clear();
         _logs.Clear();
         return ValueTask.CompletedTask;
+    }
+
+    // Key-only filters test presence; a value additionally requires an ordinal, case-sensitive match.
+    private static bool MatchesAttribute(SpanRecord span, string key, string? value)
+    {
+        if (!span.Attributes.TryGetValue(key, out var actual))
+        {
+            return false;
+        }
+
+        return value is null || string.Equals(actual, value, StringComparison.Ordinal);
     }
 
     // Start of the retention window. Read once per call so eviction and the per-record filters agree on the same instant.

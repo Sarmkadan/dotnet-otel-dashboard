@@ -106,6 +106,53 @@ public class InMemoryTelemetryStoreTests
     }
 
     [Fact]
+    public async Task QuerySpansAsync_AttributeKeyOnly_ReturnsSpansCarryingKeyWithAnyValue()
+    {
+        var store = await SeedAttributeDatasetAsync();
+
+        var result = await store.QuerySpansAsync(new SpanQuery(AttributeKey: "tenant"));
+
+        Assert.Equal(["a2", "a1"], result.Select(span => span.SpanId).ToArray());
+    }
+
+    [Fact]
+    public async Task QuerySpansAsync_AttributeKeyAndValue_MatchesExactly()
+    {
+        var store = await SeedAttributeDatasetAsync();
+
+        // "Acme" differs in case from "acme", so only a1 matches.
+        var result = await store.QuerySpansAsync(new SpanQuery(AttributeKey: "tenant", AttributeValue: "acme"));
+
+        Assert.Equal(["a1"], result.Select(span => span.SpanId).ToArray());
+    }
+
+    [Fact]
+    public async Task QuerySpansAsync_AttributeValueMismatch_ReturnsNoSpans()
+    {
+        var store = await SeedAttributeDatasetAsync();
+
+        var wrongValue = await store.QuerySpansAsync(new SpanQuery(AttributeKey: "tenant", AttributeValue: "globex"));
+        var missingKey = await store.QuerySpansAsync(new SpanQuery(AttributeKey: "http.method", AttributeValue: "GET"));
+
+        Assert.Empty(wrongValue);
+        Assert.Empty(missingKey);
+    }
+
+    [Fact]
+    public async Task QuerySpansAsync_AttributeFilter_CombinesWithServiceName()
+    {
+        var store = await SeedAttributeDatasetAsync();
+
+        var checkoutRoutes = await store.QuerySpansAsync(new SpanQuery(ServiceName: "checkout", AttributeKey: "http.route"));
+        var checkoutTenant = await store.QuerySpansAsync(new SpanQuery(ServiceName: "checkout", AttributeKey: "tenant", AttributeValue: "acme"));
+        var paymentsRoutes = await store.QuerySpansAsync(new SpanQuery(ServiceName: "payments", AttributeKey: "http.route"));
+
+        Assert.Equal(["b1", "a1"], checkoutRoutes.Select(span => span.SpanId).ToArray());
+        Assert.Equal(["a1"], checkoutTenant.Select(span => span.SpanId).ToArray());
+        Assert.Empty(paymentsRoutes);
+    }
+
+    [Fact]
     public async Task WriteSpansAsync_AboveMaxSpans_KeepsThreeNewest()
     {
         var store = CreateStore(new FakeTimeProvider(Start), new OtelDashboardOptions { MaxSpans = 3 });
@@ -225,6 +272,20 @@ public class InMemoryTelemetryStoreTests
         return store;
     }
 
+    private static async Task<InMemoryTelemetryStore> SeedAttributeDatasetAsync()
+    {
+        var store = CreateStore(new FakeTimeProvider(Start));
+        await store.WriteSpansAsync(
+        [
+            Span("trace-1", "a1", null, "checkout", "POST /pay", Start, TimeSpan.FromMilliseconds(120), attributes: new() { ["http.route"] = "/pay", ["tenant"] = "acme" }),
+            Span("trace-1", "a2", "a1", "payments", "charge card", Start.AddSeconds(1), TimeSpan.FromMilliseconds(900), attributes: new() { ["tenant"] = "Acme" }),
+            Span("trace-2", "b1", null, "checkout", "GET /cart", Start.AddSeconds(2), TimeSpan.FromMilliseconds(15), attributes: new() { ["http.route"] = "/cart" }),
+            Span("trace-2", "b2", "b1", "catalog", "GET /items", Start.AddSeconds(3), TimeSpan.FromMilliseconds(5)),
+        ]);
+
+        return store;
+    }
+
     private static InMemoryTelemetryStore CreateStore(TimeProvider timeProvider, OtelDashboardOptions? options = null)
     {
         return new InMemoryTelemetryStore(options ?? new OtelDashboardOptions(), timeProvider);
@@ -238,7 +299,8 @@ public class InMemoryTelemetryStoreTests
         string name,
         DateTimeOffset start,
         TimeSpan duration,
-        SpanStatusCode status = SpanStatusCode.Unset)
+        SpanStatusCode status = SpanStatusCode.Unset,
+        Dictionary<string, string>? attributes = null)
     {
         return new SpanRecord(
             traceId,
@@ -250,7 +312,7 @@ public class InMemoryTelemetryStoreTests
             start,
             duration,
             status,
-            new Dictionary<string, string>());
+            attributes ?? new Dictionary<string, string>());
     }
 
     private static MetricPoint Metric(string service, string name, DateTimeOffset timestamp, double value)
