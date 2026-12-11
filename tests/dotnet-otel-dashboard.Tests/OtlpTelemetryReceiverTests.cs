@@ -151,6 +151,24 @@ public class OtlpTelemetryReceiverTests
     }
 
     [Fact]
+    public async Task ReceiveLogsAsync_MalformedRecord_ThrowsInvalidDataExceptionWithInnerCauseAndNeverWrites()
+    {
+        var store = new RecordingTelemetryStore();
+        var receiver = new OtlpTelemetryReceiver(store);
+        var record = new ProtobufWriter();
+        record.WriteFixed64(1, StartUnixNanos);
+        // trace_id must be exactly 16 bytes; 15 is rejected by the decoder.
+        record.WriteBytes(9, new byte[15]);
+        byte[] payload = LogsRequestWithRecord("payments", record);
+
+        var ex = await Assert.ThrowsAsync<InvalidDataException>(() => receiver.ReceiveLogsAsync(payload).AsTask());
+
+        Assert.Equal("Malformed OTLP logs payload.", ex.Message);
+        Assert.IsType<InvalidDataException>(ex.InnerException);
+        Assert.Empty(store.LogBatches);
+    }
+
+    [Fact]
     public async Task ReceiveAsync_PreCancelledToken_ThrowsOperationCanceledAndNeverWrites()
     {
         var store = new RecordingTelemetryStore();
@@ -259,6 +277,21 @@ public class OtlpTelemetryReceiverTests
         logRecord.WriteString(3, severityText);
         logRecord.WriteMessage(5, AnyValue(body));
 
+        var scopeLogs = new ProtobufWriter();
+        scopeLogs.WriteMessage(2, logRecord);
+
+        var resourceLogs = new ProtobufWriter();
+        resourceLogs.WriteMessage(1, Resource(serviceName));
+        resourceLogs.WriteMessage(2, scopeLogs);
+
+        var request = new ProtobufWriter();
+        request.WriteMessage(1, resourceLogs);
+        return request.ToArray();
+    }
+
+    // ExportLogsServiceRequest { resource_logs(1) { resource(1), scope_logs(2) { log_records(2) } } }
+    private static byte[] LogsRequestWithRecord(string serviceName, ProtobufWriter logRecord)
+    {
         var scopeLogs = new ProtobufWriter();
         scopeLogs.WriteMessage(2, logRecord);
 
