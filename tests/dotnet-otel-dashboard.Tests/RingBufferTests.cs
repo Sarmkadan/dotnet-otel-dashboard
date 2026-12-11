@@ -168,4 +168,53 @@ public class RingBufferTests
         Assert.Equal(capacity, buffer.Count);
         Assert.Equal(capacity, buffer.Snapshot().Length);
     }
+
+    [Fact]
+    public async Task RemoveWhileRacingAddRange_SnapshotStaysInInsertionOrderAndWithinCapacity()
+    {
+        const int capacity = 64;
+        const int batchSize = 8;
+        const int total = 20_000;
+        var buffer = new RingBuffer<int>(capacity);
+        var published = 0;
+
+        var writer = Task.Run(() =>
+        {
+            for (var first = 0; first < total; first += batchSize)
+            {
+                buffer.AddRange(Enumerable.Range(first, batchSize));
+                Volatile.Write(ref published, first + batchSize);
+            }
+        });
+
+        // Only evicts items well behind the newest published item, so the newest item is never removed.
+        var evictor = Task.Run(() =>
+        {
+            while (Volatile.Read(ref published) < total)
+            {
+                buffer.RemoveWhile(item => item < Volatile.Read(ref published) - capacity / 2);
+            }
+        });
+
+        var reader = Task.Run(() =>
+        {
+            while (Volatile.Read(ref published) < total)
+            {
+                var snapshot = buffer.Snapshot();
+                Assert.True(snapshot.Length <= capacity);
+                Assert.True(buffer.Count <= capacity);
+                for (var i = 1; i < snapshot.Length; i++)
+                {
+                    Assert.True(snapshot[i] > snapshot[i - 1], "Snapshot is not in insertion order.");
+                }
+            }
+        });
+
+        await Task.WhenAll(writer, evictor, reader);
+
+        var final = buffer.Snapshot();
+        Assert.True(final.Length <= capacity);
+        Assert.Equal(final.Length, buffer.Count);
+        Assert.Equal(total - 1, final[^1]);
+    }
 }
