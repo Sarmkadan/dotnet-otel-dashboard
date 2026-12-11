@@ -119,6 +119,22 @@ var points = await store.QueryMetricsAsync(
 var logs = await store.QueryLogsAsync(new LogQuery(TraceId: traceId, MinSeverity: 13));
 ```
 
+### Aggregating metrics
+
+`MetricAggregator.Aggregate(points, from, to, step)` buckets the points of one series into `MetricBucket`s for charts.
+Buckets start at `from` and are `step` wide; the count is `ceil((to - from) / step)`, capped at 10,000 (larger
+ranges throw `ArgumentOutOfRangeException`). Bucket starts are inclusive, so a point exactly on a boundary belongs to the
+bucket that starts there. Points outside `[from, to)` are ignored. Empty buckets have `Value` and `HistogramBuckets` set to `null`.
+
+- Gauge: the last point by timestamp.
+- Sum: the maximum point value. This assumes sums are **cumulative**, because `MetricPoint` does not record temporality.
+  Delta-temporality sums are under-reported by this rule.
+- Histogram: `Value` is the sum of point values; `HistogramBuckets` merges the counts by upper bound.
+
+All points passed in must belong to one series (same service, metric name, unit, type and attributes). Filter the
+query results first, for example by `ServiceName` and by attribute. Mixed series throw `ArgumentException` rather than
+being merged silently.
+
 ### Eviction
 
 Count limits (`MaxSpans`, `MaxMetricPoints`, `MaxLogRecords`) are enforced by one ring buffer per signal: when a
